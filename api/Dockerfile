@@ -1,16 +1,22 @@
-# API container: Node.js + Express
-FROM node:22-alpine
+# API container: Node.js + Express (multi-stage build)
 
+# Stage 1: install only the production dependencies
+FROM node:22-alpine AS deps
 WORKDIR /app
-
-# Install only production dependencies first (better layer caching)
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev && npm cache clean --force
 
-COPY app.js server.js ./
+# Stage 2: the image that actually runs
+# Starts from a clean base and copies in just the app and its dependencies,
+# so npm's cache and build files are left behind in stage 1.
+FROM node:22-alpine
+WORKDIR /app
 
 ENV NODE_ENV=production \
     PORT=3000
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json app.js server.js ./
 
 EXPOSE 3000
 
