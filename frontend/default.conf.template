@@ -1,0 +1,21 @@
+# nginx serves the web page and forwards /api requests to the API container.
+# API_HOST is filled in when the container starts:
+#   - on AWS ECS (both containers in one task): localhost:3000
+#   - locally with docker compose: api:3000
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://${API_HOST};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

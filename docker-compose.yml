@@ -1,0 +1,25 @@
+# Run the whole app on your own computer for testing:
+#   docker compose up --build
+# then open http://localhost:8080
+#
+# The API uses your own AWS credentials (from "aws configure") to reach DynamoDB.
+# On Windows this uses %USERPROFILE%\.aws. On a Mac, change USERPROFILE to HOME.
+services:
+  api:
+    build: ./api
+    environment:
+      AWS_REGION: us-east-2
+      BOOKS_TABLE: Books
+      BOOKINGS_TABLE: Bookings
+      APP_VERSION: local
+    volumes:
+      - ${USERPROFILE}/.aws:/home/node/.aws:ro
+
+  frontend:
+    build: ./frontend
+    environment:
+      API_HOST: api:3000
+    ports:
+      - "8080:80"
+    depends_on:
+      - api

@@ -1,0 +1,105 @@
+# CI/CD pipeline: on every push to main, test, build both images,
+# push them to Amazon ECR and deploy the new version to Amazon ECS.
+name: Build, test and deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'lambda/**'
+      - '**.md'
+  workflow_dispatch: {}
+
+env:
+  AWS_REGION: us-east-2
+  ECR_FRONTEND: group-frontend
+  ECR_API: group-api
+  ECS_CLUSTER: library-cluster
+  ECS_SERVICE: library-service
+  TASK_DEFINITION: ecs/task-definition.json
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+
+      - name: Run API tests
+        working-directory: api
+        run: npm test
+
+  deploy:
+    name: Build, push and deploy
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push frontend image
+        id: frontend
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ github.sha }}
+        run: |
+          docker build -t $REGISTRY/$ECR_FRONTEND:$TAG -t $REGISTRY/$ECR_FRONTEND:latest ./frontend
+          docker push --all-tags $REGISTRY/$ECR_FRONTEND
+          echo "image=$REGISTRY/$ECR_FRONTEND:$TAG" >> $GITHUB_OUTPUT
+
+      - name: Build and push API image
+        id: api
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ github.sha }}
+        run: |
+          docker build -t $REGISTRY/$ECR_API:$TAG -t $REGISTRY/$ECR_API:latest ./api
+          docker push --all-tags $REGISTRY/$ECR_API
+          echo "image=$REGISTRY/$ECR_API:$TAG" >> $GITHUB_OUTPUT
+
+      - name: Put the new frontend image in the task definition
+        id: td-frontend
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: ${{ env.TASK_DEFINITION }}
+          container-name: frontend
+          image: ${{ steps.frontend.outputs.image }}
+
+      - name: Put the new API image in the task definition
+        id: td-api
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: ${{ steps.td-frontend.outputs.task-definition }}
+          container-name: api
+          image: ${{ steps.api.outputs.image }}
+
+      - name: Deploy to Amazon ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.td-api.outputs.task-definition }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          service: ${{ env.ECS_SERVICE }}
+          wait-for-service-stability: true

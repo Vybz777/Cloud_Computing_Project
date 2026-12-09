@@ -1,0 +1,91 @@
+{
+  "family": "library-app",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "512",
+  "memory": "1024",
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "executionRoleArn": "arn:aws:iam::128114713620:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::128114713620:role/library-api-task-role",
+  "containerDefinitions": [
+    {
+      "name": "frontend",
+      "image": "128114713620.dkr.ecr.us-east-2.amazonaws.com/group-frontend:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 80,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "API_HOST",
+          "value": "localhost:3000"
+        }
+      ],
+      "dependsOn": [
+        {
+          "containerName": "api",
+          "condition": "START"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/library-app",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "frontend"
+        }
+      }
+    },
+    {
+      "name": "api",
+      "image": "128114713620.dkr.ecr.us-east-2.amazonaws.com/group-api:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "AWS_REGION",
+          "value": "us-east-2"
+        },
+        {
+          "name": "BOOKS_TABLE",
+          "value": "Books"
+        },
+        {
+          "name": "BOOKINGS_TABLE",
+          "value": "Bookings"
+        },
+        {
+          "name": "APP_VERSION",
+          "value": "1.0"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/library-app",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "api"
+        }
+      },
+      "secrets": [
+        {
+          "name": "ADMIN_KEY",
+          "valueFrom": "arn:aws:ssm:us-east-2:128114713620:parameter/library/admin-key"
+        }
+      ]
+    }
+  ]
+}
