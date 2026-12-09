@@ -47,6 +47,22 @@ async function activeBookingCounts() {
   return counts;
 }
 
+// The book catalogue changes rarely, so it is cached in memory for a short time.
+// This keeps the Books table from being read on every page load.
+// (The availability counts are always read fresh from Bookings.)
+const CATALOGUE_TTL_MS = Number(process.env.CATALOGUE_TTL_MS || 30000);
+let catalogue = { items: null, loadedAt: 0, pending: null };
+
+async function getCatalogue() {
+  if (catalogue.items && Date.now() - catalogue.loadedAt < CATALOGUE_TTL_MS) return catalogue.items;
+  if (!catalogue.pending) {
+    catalogue.pending = scanAll({ TableName: BOOKS_TABLE })
+      .then((items) => { catalogue = { items, loadedAt: Date.now(), pending: null }; return items; })
+      .catch((err) => { catalogue.pending = null; throw err; });
+  }
+  return catalogue.pending;
+}
+
 // Books with no bk_copies value count as 1 copy.
 const copiesOf = (book) => Number(book.bk_copies) || 1;
 
@@ -63,7 +79,7 @@ function createApp() {
   app.get('/api/books', async (req, res, next) => {
     try {
       const [books, counts] = await Promise.all([
-        scanAll({ TableName: BOOKS_TABLE }),
+        getCatalogue(),
         activeBookingCounts(),
       ]);
       const result = books
