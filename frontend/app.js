@@ -1,13 +1,40 @@
-// Frontend logic for the Library Booking System.
+// Frontend for the CloudBound library booking site.
 // All requests go to /api/..., which nginx forwards to the API container.
 
 let allBooks = [];
 let selectedBook = null;
+let selectedGenre = 'All';
 
 const $ = (id) => document.getElementById(id);
 
+// Cover colours for each genre (any other genre gets one picked from its name)
+const genreColours = {
+  'Fiction': '#7a3e1d',
+  'Science': '#1f5f7a',
+  'Computer Science': '#2f4858',
+  'Caribbean Literature': '#2e7d4f',
+  "Children's": '#b5562a',
+  'Arts & Crafts': '#6b4e8a',
+  'General': '#5a5a5a',
+};
+const extraColours = ['#8a3b3b', '#3d5a80', '#5c6b2e', '#7b5e2a', '#4a4e69'];
+
+function coverColour(genre) {
+  if (genreColours[genre]) return genreColours[genre];
+  let n = 0;
+  for (const ch of String(genre)) n += ch.charCodeAt(0);
+  return extraColours[n % extraColours.length];
+}
+
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function coverHtml(book, size = '') {
+  return `<div class="cover ${size}" style="background:${coverColour(book.genre)}">
+      <span class="c-title">${escapeHtml(book.title)}</span>
+      <span class="c-author">${escapeHtml(book.author)}</span>
+    </div>`;
 }
 
 function toast(message) {
@@ -27,10 +54,23 @@ async function api(path, options = {}) {
   return data;
 }
 
+function renderGenres() {
+  const counts = { All: allBooks.length };
+  for (const b of allBooks) counts[b.genre] = (counts[b.genre] || 0) + 1;
+  $('genres').innerHTML = Object.keys(counts).map((g) => `
+    <button type="button" class="genre ${g === selectedGenre ? 'active' : ''}" data-genre="${escapeHtml(g)}">
+      ${escapeHtml(g)}<span>(${counts[g]})</span>
+    </button>`).join('');
+}
+
 function renderBooks() {
   const term = $('search').value.trim().toLowerCase();
   const books = allBooks.filter((b) =>
+    (selectedGenre === 'All' || b.genre === selectedGenre) &&
     [b.title, b.author, b.genre].some((v) => String(v || '').toLowerCase().includes(term)));
+
+  $('shelf-title').textContent = selectedGenre === 'All' ? 'All books' : selectedGenre;
+  $('shelf-count').textContent = `${books.length} ${books.length === 1 ? 'book' : 'books'}`;
 
   if (!books.length) {
     $('books').innerHTML = '<p class="muted">No books match your search.</p>';
@@ -38,20 +78,21 @@ function renderBooks() {
   }
 
   $('books').innerHTML = books.map((b) => `
-    <article class="card">
-      <span class="genre">${escapeHtml(b.genre)}</span>
-      <h3>${escapeHtml(b.title)}</h3>
-      <p class="author">${escapeHtml(b.author)}</p>
-      <p class="avail ${b.available ? '' : 'none'}">
+    <div class="book">
+      ${coverHtml(b)}
+      <span class="title">${escapeHtml(b.title)}</span>
+      <span class="author">${escapeHtml(b.author)}</span>
+      <span class="avail ${b.available ? '' : 'none'}">
         ${b.available ? `${b.available} of ${b.copies} available` : 'All copies booked'}
-      </p>
-      <button data-id="${escapeHtml(b.book_id)}" ${b.available ? '' : 'disabled'}>Book this</button>
-    </article>`).join('');
+      </span>
+      <button data-id="${escapeHtml(b.book_id)}" ${b.available ? '' : 'disabled'}>${b.available ? 'Book this' : 'Unavailable'}</button>
+    </div>`).join('');
 }
 
 async function loadBooks() {
   try {
     allBooks = await api('/books');
+    renderGenres();
     renderBooks();
   } catch (err) {
     $('books').innerHTML = `<p class="error">Could not load books: ${escapeHtml(err.message)}</p>`;
@@ -61,7 +102,9 @@ async function loadBooks() {
 function openDialog(bookId) {
   selectedBook = allBooks.find((b) => b.book_id === bookId);
   if (!selectedBook) return;
-  $('dialog-title').textContent = `Book "${selectedBook.title}"`;
+  $('dialog-cover').outerHTML = coverHtml(selectedBook, 'small').replace('<div class="cover small"', '<div id="dialog-cover" class="cover small"');
+  $('dialog-title').textContent = selectedBook.title;
+  $('dialog-author').textContent = selectedBook.author;
   $('form-error').textContent = '';
   $('book-form').reset();
   $('book-form').pickup_date.min = new Date().toISOString().slice(0, 10);
@@ -129,11 +172,21 @@ $('books').addEventListener('click', (e) => {
   const id = e.target.dataset.id;
   if (id) openDialog(id);
 });
+$('genres').addEventListener('click', (e) => {
+  const tile = e.target.closest('.genre');
+  if (!tile) return;
+  selectedGenre = tile.dataset.genre;
+  renderGenres();
+  renderBooks();
+});
 $('my-bookings').addEventListener('click', (e) => {
   const id = e.target.dataset.cancel;
   if (id) cancelBooking(id);
 });
-$('search').addEventListener('input', renderBooks);
+$('search').addEventListener('input', () => {
+  document.getElementById('browse').scrollIntoView({ behavior: 'smooth' });
+  renderBooks();
+});
 $('book-form').addEventListener('submit', submitBooking);
 $('cancel-dialog').addEventListener('click', () => $('book-dialog').close());
 $('lookup').addEventListener('submit', (e) => {
